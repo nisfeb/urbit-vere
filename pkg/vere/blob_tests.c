@@ -1806,7 +1806,7 @@ _test_link_in_place(const char* root)
   c3_y        rot[32], ref[32];
   c3_d        len_d = 0;
   struct stat sb;
-  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, rot, &len_d));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, NULL, rot, &len_d));
   CHECK(len_d == la);
   u3_blob_hex(rot, hex);
   snprintf(cas_p, sizeof(cas_p), "%s/cas/%.2s/%.2s/%s", dir, hex, hex + 2, hex);
@@ -1819,15 +1819,15 @@ _test_link_in_place(const char* root)
     CHECK(pat_c && strstr(pat_c, "film.mkv"));
     free(pat_c);
   }
-  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, ref, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, NULL, ref, NULL));
   CHECK(0 == memcmp(rot, ref, 32));
 
   //  2. only a regular file, by its own absolute path
   //
   CHECK(0 == symlink(src_p, sym_p));
-  CHECK(c3n == u3_blob_link(lob_u, sym_p, NULL, ref, NULL));
-  CHECK(c3n == u3_blob_link(lob_u, root, NULL, ref, NULL));
-  CHECK(c3n == u3_blob_link(lob_u, "film.mkv", NULL, ref, NULL));
+  CHECK(c3n == u3_blob_link(lob_u, sym_p, NULL, NULL, ref, NULL));
+  CHECK(c3n == u3_blob_link(lob_u, root, NULL, NULL, ref, NULL));
+  CHECK(c3n == u3_blob_link(lob_u, "film.mkv", NULL, NULL, ref, NULL));
 
   //  3. gc keeps a link that nothing it can see refers to, even dangling
   //
@@ -1846,7 +1846,7 @@ _test_link_in_place(const char* root)
   c3_y bad_y = ba[la - 1] ^ 0xff;
   CHECK(1 == pwrite(fd, &bad_y, 1, la - 1));
   CHECK(c3n == u3_blob_read_range(lob_u, rot, 0, got, la));
-  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, ref, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, NULL, ref, NULL));
   CHECK(0 != memcmp(rot, ref, 32));
   CHECK(1 == pwrite(fd, &ba[la - 1], 1, la - 1));
   CHECK(c3y == u3_blob_read_range(lob_u, rot, 0, got, la));
@@ -1861,11 +1861,11 @@ _test_link_in_place(const char* root)
   //  6. the event log never rests on a link. a put over one stores the bytes,
   //  and linking after that leaves the stored file in place
   //
-  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, rot, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, NULL, rot, NULL));
   CHECK(c3y == u3_blob_thin_put_cb(lob_u, ba, la, ref));
   CHECK(0 == memcmp(rot, ref, 32));
   CHECK((0 == lstat(cas_p, &sb)) && S_ISREG(sb.st_mode));
-  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, rot, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, NULL, rot, NULL));
   CHECK((0 == lstat(cas_p, &sb)) && S_ISREG(sb.st_mode));
   CHECK(0 == ftruncate(fd, 0));
   CHECK(c3y == u3_blob_read_range(lob_u, rot, 0, got, la));
@@ -1877,6 +1877,12 @@ _test_link_in_place(const char* root)
   c3_free(got);
   u3_blob_close(lob_u);
   printf("  [PASS] Linked files: in place, verified, kept by gc, never under the log\n");
+}
+
+static c3_t
+_test_not_b(const c3_c* pax_c)
+{
+  return !strstr(pax_c, "b.mkv");
 }
 
 /* _test_link_same_bytes(): a second path with the same bytes does not take
@@ -1902,8 +1908,8 @@ _test_link_same_bytes(const char* root)
 
   c3_y   rot[32], ref[32];
   c3_c*  pat_c;
-  CHECK(c3y == u3_blob_link(lob_u, a_p, NULL, rot, NULL));
-  CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, ref, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, a_p, NULL, NULL, rot, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, NULL, ref, NULL));
   CHECK(0 == memcmp(rot, ref, 32));
   pat_c = u3_blob_path(lob_u, rot);
   CHECK(pat_c && strstr(pat_c, "a.mkv"));
@@ -1922,9 +1928,19 @@ _test_link_same_bytes(const char* root)
   fb = open(b_p, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
   CHECK((fb >= 0) && ((ssize_t)la == write(fb, ba, la)));
   CHECK(0 == unlink(a_p));
-  CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, ref, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, NULL, ref, NULL));
   pat_c = u3_blob_path(lob_u, rot);
   CHECK(pat_c && strstr(pat_c, "b.mkv"));
+  free(pat_c);
+
+  //  3. the caller no longer allows the old path: the new one replaces it
+  //
+  close(fa);
+  fa = open(a_p, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  CHECK((fa >= 0) && ((ssize_t)la == write(fa, ba, la)));
+  CHECK(c3y == u3_blob_link(lob_u, a_p, NULL, _test_not_b, ref, NULL));
+  pat_c = u3_blob_path(lob_u, rot);
+  CHECK(pat_c && strstr(pat_c, "a.mkv"));
   free(pat_c);
 
   close(fa);

@@ -823,10 +823,12 @@ u3_blob_wtr_abort(u3_blob_wtr* w)
 */
 c3_o
 u3_blob_link(u3_blob* lob_u, const c3_c* src_c, const volatile c3_t* hal_t,
+             c3_t (*may_f)(const c3_c* pax_c),
              c3_y out_rot_y[32], c3_d* out_len_d)
 {
 #ifdef U3_OS_windows
-  (void)lob_u; (void)src_c; (void)hal_t; (void)out_rot_y; (void)out_len_d;
+  (void)lob_u; (void)src_c; (void)hal_t; (void)may_f;
+  (void)out_rot_y; (void)out_len_d;
   return c3n;
 #else
   if ( !lob_u || !src_c || ('/' != src_c[0]) ) return c3n;
@@ -894,12 +896,14 @@ u3_blob_link(u3_blob* lob_u, const c3_c* src_c, const volatile c3_t* hal_t,
       //  an older link that still works serves the same bytes. a copy of
       //  the file may be deleted later, and must not take the link with it
       //
-      if ( (0 == stat(cas_p, &sb)) && S_ISREG(sb.st_mode) &&
-           ((c3_d)sb.st_size == total) )
+      c3_c* old_c = realpath(cas_p, NULL);
+      if ( old_c && (0 == stat(old_c, &sb)) && S_ISREG(sb.st_mode) &&
+           ((c3_d)sb.st_size == total) && (!may_f || may_f(old_c)) )
       {
         kep_o = c3y;
       }
       else unlink(cas_p);
+      free(old_c);
     }
     if ( c3n == kep_o ) {
       ok = (0 == symlink(src_c, cas_p)) && (0 == _fsync_dir(par_p));

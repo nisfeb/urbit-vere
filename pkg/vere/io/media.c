@@ -951,7 +951,7 @@ _med_link_work_cb(uv_work_t* wok_u)
 {
   _med_link* lin_u = wok_u->data;
   lin_u->ok_o = u3_blob_link(lin_u->lob_u, lin_u->src_c, &lin_u->med_u->hal_t,
-                             lin_u->rot_y, &lin_u->len_d);
+                             _med_under, lin_u->rot_y, &lin_u->len_d);
 }
 
 static void _med_link_after_cb(uv_work_t* wok_u, c3_i sas_i);

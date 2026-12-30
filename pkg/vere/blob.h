@@ -87,13 +87,15 @@ u3_blob_wtr_abort(u3_blob_wtr* wtr_u);
 **   the file is only ever read. every later read is verified, so a file that
 **   changes fails to read instead of serving other bytes. blocks for as long
 **   as the hash takes, so call it off the main thread. the caller decides
-**   which paths are allowed. gives up when [hal_t] turns true, if it is
-**   set. not on windows.
+**   which paths are allowed. an older link to the same bytes stays if its
+**   file is there and [may_f] allows it, and null allows all. gives up when
+**   [hal_t] turns true, if it is set. not on windows.
 */
 c3_o
 u3_blob_link(u3_blob*             lob_u,
              const c3_c*          src_c,
              const volatile c3_t* hal_t,
+             c3_t               (*may_f)(const c3_c* pax_c),
              c3_y                 out_rot_y[32],
              c3_d*                out_len_d);
 
