@@ -423,7 +423,7 @@ static c3_t
 _med_run_start(u3_media* med_u, _med_tok* tok_u, c3_w beg_w)
 {
   c3_c ssk_c[24], src_c[2100], aud_c[24], sca_c[40], num_c[24], ini_c[40];
-  c3_c seg_c[2100], lis_c[2100];
+  c3_c lis_c[2100];
   c3_c* arg_c[80];
   c3_w  i_w = 0;
 
@@ -433,8 +433,12 @@ _med_run_start(u3_media* med_u, _med_tok* tok_u, c3_w beg_w)
   snprintf(sca_c, sizeof(sca_c), "scale=-2:%" PRIc3_w, tok_u->hei_w);
   snprintf(num_c, sizeof(num_c), "%" PRIc3_w, beg_w);
   snprintf(ini_c, sizeof(ini_c), "init-%" PRIc3_w ".mp4", beg_w);
-  snprintf(seg_c, sizeof(seg_c), "%s/%%d.m4s", tok_u->dir_c);
   snprintf(lis_c, sizeof(lis_c), "%s/run.m3u8", tok_u->dir_c);
+
+  //  ffmpeg reads -hls_segment_filename as a printf pattern, and does not
+  //  take %% in it. so the segment name is relative, and ffmpeg runs in the
+  //  folder, where a % in the pier path cannot reach it.
+  //
 
 #define _ARG(...) do {                                                      \
     c3_c* lis[] = { __VA_ARGS__ };                                          \
@@ -457,7 +461,7 @@ _med_run_start(u3_media* med_u, _med_tok* tok_u, c3_w beg_w)
        "-hls_segment_type", "fmp4",
        "-hls_segment_options", "movflags=+frag_discont",
        "-start_number", num_c, "-hls_fmp4_init_filename", ini_c,
-       "-hls_segment_filename", seg_c,
+       "-hls_segment_filename", "%d.m4s",
        "-hls_flags", "temp_file+independent_segments", lis_c, NULL);
 #undef _ARG
   u3_assert( i_w <= (sizeof(arg_c) / sizeof(*arg_c)) );
@@ -484,7 +488,7 @@ _med_run_start(u3_media* med_u, _med_tok* tok_u, c3_w beg_w)
   };
   uv_process_options_t ops_u = {
     .exit_cb = _med_run_exit_cb, .file = "ffmpeg", .args = arg_c,
-    .stdio = cod_u, .stdio_count = 3
+    .cwd = tok_u->dir_c, .stdio = cod_u, .stdio_count = 3
   };
   c3_i err_i = uv_spawn(u3L, &run_u->pro_u, &ops_u);
   if ( err_i ) {
