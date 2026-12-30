@@ -60,8 +60,8 @@ Other systems are on the [Zig download page](https://ziglang.org/download/).
 You also need `git`. This was tested from an empty Ubuntu 24.04 with only `ffmpeg`, `git`, `curl` and `xz-utils` added.
 
 ```sh
-git clone --single-branch -b media-appliance https://github.com/nisfeb/vere.git
-cd vere
+git clone --single-branch -b media-appliance https://github.com/nisfeb/urbit-vere.git
+cd urbit-vere
 zig build -Doptimize=ReleaseFast
 ```
 
