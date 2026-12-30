@@ -86,7 +86,15 @@ Give these options every time you start the ship. They are not remembered.
 
 ### 5. Install an app
 
-The runtime has no pages of its own. An app on the ship does the rest. For Kinora, follow [its README](https://github.com/nisfeb/kinora). Kinora can run with its gateway program or without it, and both work on this Vere. To run it without the gateway, follow the part called "Run it without the gateway".
+The runtime has no pages of its own. An app on the ship does the rest. [Kinora](https://github.com/nisfeb/kinora) is one. It can run with its gateway program or without it, and both work on this Vere.
+
+To run Kinora without the gateway:
+
+1. Follow [Run it without the gateway](https://github.com/nisfeb/kinora#run-it-without-the-gateway) in its README. You build the ship's app and install the desk.
+2. Start the ship with `--blob-wire --media-dir <folder>`, as in step 4.
+3. Open `/apps/kinora` on your ship and add a library in the owner area.
+
+This way plays films only, for the owner of the ship only, without artwork or subtitles. A friend's film plays only if your browser can play the file as it is. You and your friend must both run without the gateway, or both with it.
 
 ## Before you move a ship to it
 
