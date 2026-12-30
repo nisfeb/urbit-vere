@@ -544,6 +544,14 @@ _med_tok_find(u3_media* med_u, const c3_c* tok_c)
   return 0;
 }
 
+/* _med_reach(): yes if a run that starts at [fro_w] is soon at [pie_w].
+*/
+static c3_t
+_med_reach(c3_w fro_w, c3_w pie_w)
+{
+  return (pie_w >= fro_w) && (pie_w <= fro_w + _MED_REACH);
+}
+
 /* _med_piece(): get piece [pie_w] of [tok_u], or init if it is -1.
 **   returns a status to answer with, or 0 to ask again later.
 */
@@ -566,15 +574,16 @@ _med_piece(u3_media* med_u, _med_tok* tok_u, c3_ws pie_w)
   }
 
   //  only the last piece asked for may steer the encoder. a player that
-  //  seeks leaves its old request behind, and we may not hear of it.
+  //  seeks leaves its old request behind, and we may not hear of it. one
+  //  run also makes the pieces just after that one.
   //
   c3_w wan_w = tok_u->cur_w;
-  if ( (pie_w >= 0) && ((c3_w)pie_w != wan_w) ) return 0;
+  if ( (pie_w >= 0) && !_med_reach(wan_w, (c3_w)pie_w) ) return 0;
 
   if ( run_u ) {
     if ( run_u->kil_t ) return 0;
     if ( (pie_w < 0) ||
-         ((wan_w >= run_u->nex_w) && (wan_w <= run_u->nex_w + _MED_REACH)) )
+         _med_reach(run_u->nex_w, wan_w) )
     {
       return 0;
     }
@@ -655,7 +664,17 @@ _med_guard_cb(void* ptr_v)
 static void
 _med_want(u3_media* med_u, h2o_req_t* rec_u, _med_tok* tok_u, c3_ws pie_w)
 {
-  if ( pie_w >= 0 ) tok_u->cur_w = (c3_w)pie_w;
+  //  a player may ask for a few pieces at once. while no run is going, the
+  //  next one starts at the first of them, or that one is never made
+  //
+  if ( pie_w >= 0 ) {
+    _med_run* run_u = tok_u->run_u;
+    if ( (run_u && !run_u->kil_t) || !_med_reach(tok_u->cur_w, (c3_w)pie_w) ||
+         _med_has_piece(tok_u, tok_u->cur_w) )
+    {
+      tok_u->cur_w = (c3_w)pie_w;
+    }
+  }
 
   c3_i sas_i = _med_piece(med_u, tok_u, pie_w);
   if ( sas_i ) {
