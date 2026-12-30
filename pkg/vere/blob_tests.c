@@ -1880,6 +1880,28 @@ _test_link_in_place(const char* root)
 }
 #endif
 
+//  from io/media.h, which needs h2o's headers
+//
+extern c3_w
+u3_media_pieces(c3_d mil_d, c3_d* las_d);
+
+/* _test_media_pieces(): the playlist covers the film and has no empty tail.
+*/
+static void
+_test_media_pieces(void)
+{
+  c3_d las_d;
+  CHECK(1u == u3_media_pieces(300u, &las_d) && 300u == las_d);
+  CHECK(1u == u3_media_pieces(6000u, &las_d) && 6000u == las_d);
+  CHECK(1u == u3_media_pieces(6499u, &las_d) && 6499u == las_d);
+  CHECK(2u == u3_media_pieces(6500u, &las_d) && 500u == las_d);
+  for ( c3_d mil_d = 1; mil_d < 100000u; mil_d += 7u ) {
+    c3_w num_w = u3_media_pieces(mil_d, &las_d);
+    CHECK((num_w - 1u) * 6000ULL + las_d == mil_d);
+  }
+  printf("  test_media_pieces: ok\n");
+}
+
 int
 main(void)
 {
@@ -1907,6 +1929,7 @@ main(void)
   _test_thin_probe_before_slab(root);
   _test_gc_traversal_and_orphan_bao(root);
   _test_range_parser_edge_cases();
+  _test_media_pieces();
 #ifndef U3_OS_windows
   _test_read_range_into_protected_pages(root);
 #endif

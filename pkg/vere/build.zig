@@ -264,6 +264,7 @@ const c_source_files = [_][]const u8{
     "io/http.c",
     "io/lick.c",
     "io/lss.c",
+    "io/media.c",
     "io/mesa.c",
     "io/mesa/bitset.c",
     "io/mesa/pact.c",

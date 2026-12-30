@@ -3,6 +3,7 @@
 #include "vere.h"
 #include "blob.h"
 #include "io/bwire_http.h"
+#include "io/media.h"
 
 #include "h2o.h"
 #include "noun.h"
@@ -1775,6 +1776,15 @@ _http_blob_lookup_start(h2o_req_t* rec_u, u3_blob* lob_u,
   _http_blob_stream_start(rec_u, lob_u, rot_y, tot_d, typ_c, hed_u, imm_o);
 }
 
+/* u3_http_blob_send(): answer with a blob of type [typ_c], ranges and all.
+*/
+void
+u3_http_blob_send(h2o_req_t* rec_u, u3_blob* lob_u,
+                  const c3_y rot_y[32], const c3_c* typ_c)
+{
+  _http_blob_lookup_start(rec_u, lob_u, rot_y, c3n, 0, typ_c, NULL, c3n);
+}
+
 /* _http_start_respond(): write a [%http-response %start ...] to h2o_req_t->res
 */
 static void
@@ -2385,6 +2395,15 @@ _http_bdel_after_cb(uv_work_t* wrk_u, int sas_i)
   h2o_add_header(&rec_u->pool, &rec_u->res.headers,
                  H2O_TOKEN_CONTENT_TYPE, NULL, H2O_STRLIT("application/json"));
   h2o_send_inline(rec_u, ok_c, sizeof(ok_c) - 1u);
+}
+
+/* _http_media_accept(): serve media to whoever holds a link to it.
+*/
+static c3_i
+_http_media_accept(h2o_handler_t* han_u, h2o_req_t* rec_u)
+{
+  u3_media_http(_http_rec_sock(rec_u)->htp_u->htd_u->car_u.pir_u, rec_u);
+  return 0;
 }
 
 /* _http_blob_accept(): handle incoming streaming blob requests on /~_~/blob.
@@ -3117,6 +3136,12 @@ _http_serv_init_h2o(u3_httd* htd_u, SSL_CTX* tls_u, c3_o log, c3_o red)
     pac_u = h2o_config_register_path(h2o_u->hos_u, "/~_~/blob", 0);
     han_u = h2o_create_handler(pac_u, sizeof(*han_u));
     han_u->on_req = _http_blob_accept;
+
+    //  media links, made by agents
+    //
+    pac_u = h2o_config_register_path(h2o_u->hos_u, "/~_~/media", 0);
+    han_u = h2o_create_handler(pac_u, sizeof(*han_u));
+    han_u->on_req = _http_media_accept;
   }
 
   if ( c3y == log ) {

@@ -325,6 +325,8 @@
 
         c3_o    beb;                        //  --behn-allow-blocked
         c3_o    bwi_o;                      //  --blob-wire
+        c3_c*   med_c[16];                  //  --media-dir, real paths
+        c3_w    med_w;                      //  how many
         c3_z    siz_i;                      //  --lmdb-map-size
         c3_y    jum_y;                      //  jumbo frame size, TODO parser
       } u3_opts;
@@ -648,6 +650,7 @@
           c3_c*             pax_c;              //  pier directory
           struct _u3_blob*  lob_u;              //  king content-addressed blob store
           struct _u3_bwire* bwi_u;              //  async blob wire endpoint
+          struct _u3_media* med_u;              //  media links and encoders
           c3_h              lif_h;              //  lifecycle barrier
           c3_d             who_d[2];            //  identity
           c3_o             fak_o;               //  yes iff fake security
@@ -1355,6 +1358,16 @@
       */
         void
         u3_bwire_pier_stop(u3_pier* pir_u);
+
+      /* u3_media_start(): serve media, if --media-dir was given.
+      */
+        void
+        u3_media_start(u3_pier* pir_u);
+
+      /* u3_media_stop(): end every media link and encoder.
+      */
+        void
+        u3_media_stop(u3_pier* pir_u);
 
       /* u3_pier_save(): request checkpoint.
       */

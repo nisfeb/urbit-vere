@@ -1,6 +1,7 @@
 /// @file
 
 #include "vere.h"
+#include "io/media.h"
 
 #include "h2o.h"
 #include "noun.h"
@@ -1003,6 +1004,56 @@ _cttp_init_tls(void)
   return tls_u;
 }
 
+/* _cttp_media: a request that we answer ourselves.
+*/
+typedef struct _cttp_media {
+  u3_cttp* ctp_u;
+  c3_w     num_l;
+} _cttp_media;
+
+/* _cttp_media_cb(): give an answer to the agent, if it still wants it.
+*/
+static void
+_cttp_media_cb(void* ptr_v, c3_i sas_i, const c3_c* bod_c, size_t len_i)
+{
+  _cttp_media* med_u = ptr_v;
+  u3_creq*     ceq_u = _cttp_creq_find(med_u->ctp_u, med_u->num_l);
+  c3_free(med_u);
+
+  if ( ceq_u ) {
+    _cttp_cres_new(ceq_u, (c3_w)sas_i);
+    _cttp_cres_fire_body(ceq_u->res_u, _cttp_bod_new(len_i, (c3_c*)bod_c));
+    _cttp_creq_respond(ceq_u);
+  }
+}
+
+/* _cttp_media_start(): run a request to the reserved media host.
+*/
+static void
+_cttp_media_start(u3_creq* ceq_u)
+{
+  _cttp_media* med_u = c3_malloc(sizeof(*med_u));
+  u3_pier*     pir_u = ceq_u->ctp_u->car_u.pir_u;
+  u3_hbod*     bod_u = ceq_u->bod_u;
+  c3_c         nam_c[16] = {0};
+
+  med_u->ctp_u = ceq_u->ctp_u;
+  med_u->num_l = ceq_u->num_l;
+  ceq_u->bod_u = 0;
+
+  //  only POST, so that an agent which fetches links for people
+  //  cannot be sent here
+  //
+  if ( (0 == strcmp("POST", ceq_u->met_c)) && ('/' == ceq_u->url_c[0]) ) {
+    strncpy(nam_c, ceq_u->url_c + 1, sizeof(nam_c) - 1);
+  }
+  //  [ceq_u] may be gone after this
+  //
+  u3_media_op(pir_u, nam_c, bod_u ? (c3_c*)bod_u->hun_y : "",
+              bod_u ? bod_u->len_w : 0, _cttp_media_cb, med_u);
+  _cttp_bods_free(bod_u);
+}
+
 /* _cttp_ef_http_client(): send an %http-client (outgoing request) to cttp.
 */
 static c3_o
@@ -1022,7 +1073,12 @@ _cttp_ef_http_client(u3_cttp* ctp_u, u3_noun tag, u3_noun dat)
       ret_o = c3n;
     }
     else if ( (ceq_u = _cttp_creq_new(ctp_u, num_l, u3k(req))) ) {
-      _cttp_creq_start(ceq_u);
+      if ( ceq_u->hot_c && (0 == strcmp(U3_MEDIA_HOST, ceq_u->hot_c)) ) {
+        _cttp_media_start(ceq_u);
+      }
+      else {
+        _cttp_creq_start(ceq_u);
+      }
       ret_o = c3y;
     }
     else {
@@ -1124,8 +1180,9 @@ _cttp_io_exit(u3_auto* car_u)
     u3_creq* ceq_u = ctp_u->ceq_u;
 
     while ( ceq_u ) {
+      u3_creq* nex_u = ceq_u->nex_u;
       _cttp_creq_quit(ceq_u);
-      ceq_u = ceq_u->nex_u;
+      ceq_u = nex_u;
     }
   }
 

@@ -19,20 +19,6 @@
 
 static c3_w _bstream_active_g = 0;
 
-typedef enum {
-  _BWIRE_JF_STR = 1,
-  _BWIRE_JF_U64 = 2,
-} _bwire_jkind_e;
-
-typedef struct {
-  const c3_c*    nam_c;
-  _bwire_jkind_e knd_e;
-  c3_o           sen_o;
-  c3_c*          str_c;
-  size_t         cap_i;
-  c3_d*          num_d;
-} _bwire_jfield_t;
-
 static c3_o
 _bwire_parse_u64(const c3_c* str_c, size_t len_i, c3_d* out_d)
 {
@@ -48,13 +34,13 @@ _bwire_parse_u64(const c3_c* str_c, size_t len_i, c3_d* out_d)
   return c3y;
 }
 
-/* _bwire_parse_json_obj(): strictly parse a top-level RFC 8259 JSON object
+/* u3_bwire_parse_json_obj(): strictly parse a top-level RFC 8259 JSON object
 **   into [fds_u], rejecting syntax errors, duplicate keys, control/NUL bytes,
 **   wrong types, and trailing tokens.
 */
-static c3_o
-_bwire_parse_json_obj(const c3_c* doc_c, size_t len_i,
-                      _bwire_jfield_t* fds_u, size_t cnt_i)
+c3_o
+u3_bwire_parse_json_obj(const c3_c* doc_c, size_t len_i,
+                      u3_bwire_jfield* fds_u, size_t cnt_i)
 {
   if ( !doc_c || (0 == len_i) || (NULL != memchr(doc_c, '\0', len_i)) ) {
     return c3n;
@@ -75,7 +61,7 @@ _bwire_parse_json_obj(const c3_c* doc_c, size_t len_i,
     const c3_c* key_c = json_get_string(&js_u, &kln_i);
     if ( (0 == kln_i) || (strlen(key_c) != kln_i - 1u) ) goto fail;
 
-    _bwire_jfield_t* fld_u = NULL;
+    u3_bwire_jfield* fld_u = NULL;
     for ( size_t i = 0; i < cnt_i; i++ ) {
       if ( 0 == strcmp(key_c, fds_u[i].nam_c) ) {
         fld_u = &fds_u[i];
@@ -93,7 +79,7 @@ _bwire_parse_json_obj(const c3_c* doc_c, size_t len_i,
     enum json_type vty_e = json_next(&js_u);
     size_t         vln_i = 0;
     const c3_c*    val_c = NULL;
-    if ( _BWIRE_JF_STR == fld_u->knd_e ) {
+    if ( U3_BWIRE_JF_STR == fld_u->knd_e ) {
       if ( JSON_STRING != vty_e ) goto fail;
       val_c = json_get_string(&js_u, &vln_i);
       if ( (0 == vln_i) || (strlen(val_c) != vln_i - 1u) ||
@@ -133,8 +119,8 @@ fail:
   return c3n;
 }
 
-static c3_o
-_bwire_parse_ship(const c3_c* str_c, c3_d out_d[2])
+c3_o
+u3_bwire_parse_ship(const c3_c* str_c, c3_d out_d[2])
 {
   size_t len_i = strlen(str_c);
   //  valid @p strings range from ~zod (4 chars) to 128-bit comet (57 chars)
@@ -179,8 +165,8 @@ _bwire_parse_addr(const c3_c* str_c, struct sockaddr_in* out_u)
   return (0 == uv_ip4_addr(ip_c, (c3_i)por_d, out_u)) ? c3y : c3n;
 }
 
-static inline u3_bwire*
-_bwire_live(u3_pier* pir_u)
+u3_bwire*
+u3_bwire_live(u3_pier* pir_u)
 {
   return (pir_u && (u3K.pir_u == pir_u) &&
           (u3_psat_work == pir_u->sat_e) &&
@@ -208,8 +194,8 @@ _bwire_send_json(h2o_req_t* rec_u, c3_i sas_i, const c3_c* rsn_c,
   h2o_send_inline(rec_u, bod_c, len_i);
 }
 
-static c3_i
-_bwire_fmt_xfer(const u3_bwire_xfer_info* inf_u, c3_c* out_c, size_t cap_i)
+c3_i
+u3_bwire_fmt_xfer(const u3_bwire_xfer_info* inf_u, c3_c* out_c, size_t cap_i)
 {
   c3_c rot_c[65];
   u3_blob_hex(inf_u->rot_y, rot_c);
@@ -414,7 +400,7 @@ _bwire_bgrant_rift_cb(void* ptr_v, u3_noun nun)
   u3z(nun);
 
   h2o_req_t* rec_u = sta_u->rec_u;
-  u3_bwire*  bwi_u = _bwire_live(sta_u->pir_u);
+  u3_bwire*  bwi_u = u3_bwire_live(sta_u->pir_u);
   c3_y       rot_y[32];
   c3_c       hex_c[65];
   c3_d       per_d[2] = { sta_u->per_d[0], sta_u->per_d[1] };
@@ -452,7 +438,7 @@ u3_bwire_http_is_post_path(h2o_iovec_t nor_u)
 static void
 _bwire_http_post_grant(u3_pier* pir_u, h2o_req_t* rec_u)
 {
-  u3_bwire* bwi_u = _bwire_live(pir_u);
+  u3_bwire* bwi_u = u3_bwire_live(pir_u);
   if ( !bwi_u ) {
     h2o_send_error_503(rec_u, "Service Unavailable",
                        "blob wire unavailable", 0);
@@ -472,13 +458,13 @@ _bwire_http_post_grant(u3_pier* pir_u, h2o_req_t* rec_u)
   c3_c per_c[128] = { 0 };
   c3_d ryf_d      = 0;
   c3_d ttl_d      = 3600;
-  _bwire_jfield_t fds_u[4] = {
-    { "root", _BWIRE_JF_STR, c3n, hex_c, sizeof(hex_c), NULL },
-    { "peer", _BWIRE_JF_STR, c3n, per_c, sizeof(per_c), NULL },
-    { "rift", _BWIRE_JF_U64, c3n, NULL,  0,             &ryf_d },
-    { "ttl",  _BWIRE_JF_U64, c3n, NULL,  0,             &ttl_d },
+  u3_bwire_jfield fds_u[4] = {
+    { "root", U3_BWIRE_JF_STR, c3n, hex_c, sizeof(hex_c), NULL },
+    { "peer", U3_BWIRE_JF_STR, c3n, per_c, sizeof(per_c), NULL },
+    { "rift", U3_BWIRE_JF_U64, c3n, NULL,  0,             &ryf_d },
+    { "ttl",  U3_BWIRE_JF_U64, c3n, NULL,  0,             &ttl_d },
   };
-  if ( c3n == _bwire_parse_json_obj(doc_c, len_i, fds_u, 4u) ) {
+  if ( c3n == u3_bwire_parse_json_obj(doc_c, len_i, fds_u, 4u) ) {
     h2o_send_error_400(rec_u, "Bad Request", "invalid json grant body", 0);
     return;
   }
@@ -495,7 +481,7 @@ _bwire_http_post_grant(u3_pier* pir_u, h2o_req_t* rec_u)
   c3_d per_d[2] = { 0, 0 };
   c3_o per_o    = c3n;
   if ( c3y == fds_u[1].sen_o ) {
-    if ( c3n == _bwire_parse_ship(per_c, per_d) ) {
+    if ( c3n == u3_bwire_parse_ship(per_c, per_d) ) {
       h2o_send_error_400(rec_u, "Bad Request", "invalid peer @p", 0);
       return;
     }
@@ -546,10 +532,92 @@ _bwire_http_post_grant(u3_pier* pir_u, h2o_req_t* rec_u)
                     u3i_string("rift"), pax, sta_u, _bwire_bgrant_rift_cb);
 }
 
+/* u3_bwire_parse_pull(): read a pull request from JSON. returns what is wrong
+**   with it, or null. the caller must cleanse the ticket.
+*/
+const c3_c*
+u3_bwire_parse_pull(const c3_c* doc_c, size_t len_i, u3_bwire_pull_req* req_u)
+{
+  c3_c per_c[128] = { 0 };
+  c3_c hex_c[65]  = { 0 };
+  c3_c gid_c[33]  = { 0 };
+  c3_c tik_c[65]  = { 0 };
+  c3_c adr_c[96]  = { 0 };
+  c3_c aut_c[32]  = { 0 };
+  c3_d siz_d      = 0;
+  c3_d lyf_d      = 0;
+  c3_d ryf_d      = 0;
+  u3_bwire_jfield fds_u[9] = {
+    { "peer",     U3_BWIRE_JF_STR, c3n, per_c, sizeof(per_c), NULL },
+    { "root",     U3_BWIRE_JF_STR, c3n, hex_c, sizeof(hex_c), NULL },
+    { "grant_id", U3_BWIRE_JF_STR, c3n, gid_c, sizeof(gid_c), NULL },
+    { "ticket",   U3_BWIRE_JF_STR, c3n, tik_c, sizeof(tik_c), NULL },
+    { "len",      U3_BWIRE_JF_U64, c3n, NULL,  0,             &siz_d },
+    { "life",     U3_BWIRE_JF_U64, c3n, NULL,  0,             &lyf_d },
+    { "rift",     U3_BWIRE_JF_U64, c3n, NULL,  0,             &ryf_d },
+    { "addr",     U3_BWIRE_JF_STR, c3n, adr_c, sizeof(adr_c), NULL },
+    { "auth",     U3_BWIRE_JF_STR, c3n, aut_c, sizeof(aut_c), NULL },
+  };
+  memset(req_u, 0, sizeof(*req_u));
+  req_u->auth_mode = U3_BWIRE_AUTH_AZIMUTH;
+
+  const c3_c* bad_c = NULL;
+  if ( c3n == u3_bwire_parse_json_obj(doc_c, len_i, fds_u, 9u) ) {
+    bad_c = "invalid json pull body";
+  }
+  else if ( (c3n == fds_u[0].sen_o) ||
+            (c3n == u3_bwire_parse_ship(per_c, req_u->peer_ship)) ||
+            (c3n == fds_u[1].sen_o) || (64u != strlen(hex_c)) ||
+            (c3n == u3_blob_unhex(hex_c, req_u->rot_y)) ||
+            (c3n == fds_u[2].sen_o) || (32u != strlen(gid_c)) ||
+            (c3n == u3_blob_unhex_bytes(gid_c, req_u->grant_id, 16u)) ||
+            (c3n == fds_u[3].sen_o) || (64u != strlen(tik_c)) ||
+            (c3n == u3_blob_unhex_bytes(tik_c, req_u->ticket, 32u)) ||
+            (c3n == fds_u[4].sen_o) )
+  {
+    bad_c = "missing or invalid pull fields";
+  }
+  else if ( (c3y == fds_u[5].sen_o) && (lyf_d > UINT32_MAX) ) {
+    bad_c = "invalid life";
+  }
+  else if ( (c3y == fds_u[6].sen_o) && (ryf_d > UINT32_MAX) ) {
+    bad_c = "invalid rift";
+  }
+  else if ( (c3y == fds_u[7].sen_o) &&
+            (('\0' == adr_c[0]) ||
+             (c3n == _bwire_parse_addr(adr_c, &req_u->addr))) )
+  {
+    bad_c = "invalid addr ip:port";
+  }
+  else if ( c3y == fds_u[8].sen_o ) {
+    if ( 0 == strcmp(aut_c, "ticket") ) {
+      req_u->auth_mode = U3_BWIRE_AUTH_TICKET;
+    }
+    else if ( 0 != strcmp(aut_c, "azimuth") ) {
+      bad_c = "invalid auth mode";
+    }
+  }
+  OPENSSL_cleanse(tik_c, sizeof(tik_c));
+
+  if ( bad_c ) {
+    OPENSSL_cleanse(req_u->ticket, sizeof(req_u->ticket));
+    return bad_c;
+  }
+
+  req_u->len_d = siz_d;
+  if ( c3y == fds_u[5].sen_o ) req_u->peer_life = (c3_h)lyf_d;
+  if ( c3y == fds_u[6].sen_o ) {
+    req_u->peer_rift     = (c3_h)ryf_d;
+    req_u->has_peer_rift = 1;
+  }
+  if ( c3y == fds_u[7].sen_o ) req_u->has_addr = 1;
+  return NULL;
+}
+
 static void
 _bwire_http_post_pull(u3_pier* pir_u, h2o_req_t* rec_u)
 {
-  u3_bwire* bwi_u = _bwire_live(pir_u);
+  u3_bwire* bwi_u = u3_bwire_live(pir_u);
   if ( !bwi_u ) {
     h2o_send_error_503(rec_u, "Service Unavailable",
                        "blob wire unavailable", 0);
@@ -565,81 +633,12 @@ _bwire_http_post_pull(u3_pier* pir_u, h2o_req_t* rec_u)
     return;
   }
 
-  c3_c per_c[128] = { 0 };
-  c3_c hex_c[65]  = { 0 };
-  c3_c gid_c[33]  = { 0 };
-  c3_c tik_c[65]  = { 0 };
-  c3_c adr_c[96]  = { 0 };
-  c3_c aut_c[32]  = { 0 };
-  c3_d siz_d      = 0;
-  c3_d lyf_d      = 0;
-  c3_d ryf_d      = 0;
-  _bwire_jfield_t fds_u[9] = {
-    { "peer",     _BWIRE_JF_STR, c3n, per_c, sizeof(per_c), NULL },
-    { "root",     _BWIRE_JF_STR, c3n, hex_c, sizeof(hex_c), NULL },
-    { "grant_id", _BWIRE_JF_STR, c3n, gid_c, sizeof(gid_c), NULL },
-    { "ticket",   _BWIRE_JF_STR, c3n, tik_c, sizeof(tik_c), NULL },
-    { "len",      _BWIRE_JF_U64, c3n, NULL,  0,             &siz_d },
-    { "life",     _BWIRE_JF_U64, c3n, NULL,  0,             &lyf_d },
-    { "rift",     _BWIRE_JF_U64, c3n, NULL,  0,             &ryf_d },
-    { "addr",     _BWIRE_JF_STR, c3n, adr_c, sizeof(adr_c), NULL },
-    { "auth",     _BWIRE_JF_STR, c3n, aut_c, sizeof(aut_c), NULL },
-  };
   u3_bwire_pull_req req_u;
-  memset(&req_u, 0, sizeof(req_u));
-  req_u.auth_mode = U3_BWIRE_AUTH_AZIMUTH;
-
-  const c3_c* bad_c = NULL;
-  if ( c3n == _bwire_parse_json_obj(doc_c, len_i, fds_u, 9u) ) {
-    bad_c = "invalid json pull body";
-  }
-  else if ( (c3n == fds_u[0].sen_o) ||
-            (c3n == _bwire_parse_ship(per_c, req_u.peer_ship)) ||
-            (c3n == fds_u[1].sen_o) || (64u != strlen(hex_c)) ||
-            (c3n == u3_blob_unhex(hex_c, req_u.rot_y)) ||
-            (c3n == fds_u[2].sen_o) || (32u != strlen(gid_c)) ||
-            (c3n == u3_blob_unhex_bytes(gid_c, req_u.grant_id, 16u)) ||
-            (c3n == fds_u[3].sen_o) || (64u != strlen(tik_c)) ||
-            (c3n == u3_blob_unhex_bytes(tik_c, req_u.ticket, 32u)) ||
-            (c3n == fds_u[4].sen_o) )
-  {
-    bad_c = "missing or invalid pull fields";
-  }
-  else if ( (c3y == fds_u[5].sen_o) && (lyf_d > UINT32_MAX) ) {
-    bad_c = "invalid life";
-  }
-  else if ( (c3y == fds_u[6].sen_o) && (ryf_d > UINT32_MAX) ) {
-    bad_c = "invalid rift";
-  }
-  else if ( (c3y == fds_u[7].sen_o) &&
-            (('\0' == adr_c[0]) ||
-             (c3n == _bwire_parse_addr(adr_c, &req_u.addr))) )
-  {
-    bad_c = "invalid addr ip:port";
-  }
-  else if ( c3y == fds_u[8].sen_o ) {
-    if ( 0 == strcmp(aut_c, "ticket") ) {
-      req_u.auth_mode = U3_BWIRE_AUTH_TICKET;
-    }
-    else if ( 0 != strcmp(aut_c, "azimuth") ) {
-      bad_c = "invalid auth mode";
-    }
-  }
-  OPENSSL_cleanse(tik_c, sizeof(tik_c));
-
+  const c3_c*       bad_c = u3_bwire_parse_pull(doc_c, len_i, &req_u);
   if ( bad_c ) {
-    OPENSSL_cleanse(req_u.ticket, sizeof(req_u.ticket));
     h2o_send_error_400(rec_u, "Bad Request", bad_c, 0);
     return;
   }
-
-  req_u.len_d = siz_d;
-  if ( c3y == fds_u[5].sen_o ) req_u.peer_life = (c3_h)lyf_d;
-  if ( c3y == fds_u[6].sen_o ) {
-    req_u.peer_rift     = (c3_h)ryf_d;
-    req_u.has_peer_rift = 1;
-  }
-  if ( c3y == fds_u[7].sen_o ) req_u.has_addr = 1;
 
   u3_bwire_err_e err_e = U3_BWIRE_OK;
   c3_d           id_d  = u3_bwire_pull(bwi_u, &req_u, &err_e);
@@ -679,10 +678,10 @@ _bwire_http_post_pull(u3_pier* pir_u, h2o_req_t* rec_u)
   _bwire_send_json(rec_u, cod_i, rsn_c, bod_c, (size_t)bod_i);
 }
 
-/* _bwire_mime_safe(): allow only non-scriptable media types on ship origin.
+/* u3_bwire_mime_safe(): allow only non-scriptable media types on ship origin.
 */
-static c3_o
-_bwire_mime_safe(const c3_c* typ_c)
+c3_o
+u3_bwire_mime_safe(const c3_c* typ_c)
 {
   if ( (0 == strncmp(typ_c, "video/", 6u)) &&
        ('\0' != typ_c[6]) && (NULL == strchr(typ_c + 6, '/')) )
@@ -751,7 +750,7 @@ _bwire_stream_query_mime(h2o_req_t* rec_u, c3_c* out_c, size_t cap_i)
       }
       if ( (c3y == ok) && (i == vln) && (oi >= 3u) ) {
         out_c[oi] = '\0';
-        if ( c3y == _bwire_mime_safe(out_c) ) return;
+        if ( c3y == u3_bwire_mime_safe(out_c) ) return;
       }
       snprintf(out_c, cap_i, "application/octet-stream");
       return;
@@ -879,7 +878,7 @@ _bstream_try_step(u3_bstream_state* sta_u)
   u3_bwire_state_e st_e    = U3_BWIRE_ST_DONE;
 
   if ( c3n == sta_u->done_o ) {
-    bwi_u = _bwire_live(sta_u->pir_u);
+    bwi_u = u3_bwire_live(sta_u->pir_u);
     st_e  = U3_BWIRE_ST_CANCELLED;
     c3_o has_o = bwi_u
                  ? u3_bwire_rx_avail(
@@ -964,7 +963,7 @@ _bstream_stop(h2o_generator_t* neg_u, h2o_req_t* rec_u)
     u3_bstream_state* sta_u = gen_u->sta_u;
     gen_u->sta_u = NULL;
     if ( c3y == sta_u->waiting_o ) {
-      u3_bwire* bwi_u = _bwire_live(sta_u->pir_u);
+      u3_bwire* bwi_u = u3_bwire_live(sta_u->pir_u);
       if ( bwi_u ) {
         u3_bwire_unwatch_rx(bwi_u, sta_u->xfer_id, sta_u);
       }
@@ -987,11 +986,12 @@ _bstream_dispose(void* ptr_v)
   _bstream_stop(&gen_u->neg_u, NULL);
 }
 
-/* _bwire_http_get_stream(): serve GET/HEAD /~_~/blob/pull/<id>/stream.
+/* u3_bwire_http_get_stream(): serve GET/HEAD of a transfer, as it arrives.
 */
-static void
-_bwire_http_get_stream(u3_pier* pir_u, u3_bwire* bwi_u,
-                       h2o_req_t* rec_u, c3_d id_d, c3_o head_o)
+void
+u3_bwire_http_get_stream(u3_pier* pir_u, u3_bwire* bwi_u,
+                         h2o_req_t* rec_u, c3_d id_d, c3_o head_o,
+                         const c3_c* typ_c)
 {
   if ( (c3n == head_o) && (_bstream_active_g >= _BWIRE_MAX_STREAMS) ) {
     h2o_send_error_generic(rec_u, 429, "Too Many Requests",
@@ -1050,7 +1050,8 @@ _bwire_http_get_stream(u3_pier* pir_u, u3_bwire* bwi_u,
 
   c3_d len_d = tot_d ? (end_d - sta_d + 1ULL) : 0ULL;
   c3_c ctyp_c[64];
-  _bwire_stream_query_mime(rec_u, ctyp_c, sizeof(ctyp_c));
+  if ( typ_c ) snprintf(ctyp_c, sizeof(ctyp_c), "%s", typ_c);
+  else _bwire_stream_query_mime(rec_u, ctyp_c, sizeof(ctyp_c));
 
   c3_c hex_c[65];
   c3_c etag_c[68];
@@ -1134,7 +1135,7 @@ c3_o
 u3_bwire_http_accept(u3_pier* pir_u, h2o_req_t* rec_u)
 {
   h2o_iovec_t pn_u  = rec_u->path_normalized;
-  u3_bwire*   bwi_u = _bwire_live(pir_u);
+  u3_bwire*   bwi_u = u3_bwire_live(pir_u);
 
   //  POST /~_~/blob/grant or /~_~/blob/pull
   //
@@ -1225,7 +1226,7 @@ u3_bwire_http_accept(u3_pier* pir_u, h2o_req_t* rec_u)
           h2o_send_error_400(rec_u, "Bad Request", "invalid transfer id", 0);
           return c3y;
         }
-        _bwire_http_get_stream(pir_u, bwi_u, rec_u, id_d, head_o);
+        u3_bwire_http_get_stream(pir_u, bwi_u, rec_u, id_d, head_o, NULL);
         return c3y;
       }
 
@@ -1256,7 +1257,7 @@ u3_bwire_http_accept(u3_pier* pir_u, h2o_req_t* rec_u)
           return c3y;
         }
         c3_c bod_c[512];
-        c3_i bod_i = _bwire_fmt_xfer(&inf_u, bod_c, sizeof(bod_c) - 2u);
+        c3_i bod_i = u3_bwire_fmt_xfer(&inf_u, bod_c, sizeof(bod_c) - 2u);
         bod_c[bod_i++] = '\n';
         _bwire_send_json(rec_u, 200, "OK", bod_c, (size_t)bod_i);
         return c3y;
@@ -1294,7 +1295,7 @@ u3_bwire_http_accept(u3_pier* pir_u, h2o_req_t* rec_u)
     buf_c[pos_i++] = '[';
     for ( size_t idx_i = 0; idx_i < num_i; idx_i++ ) {
       if ( idx_i > 0 ) buf_c[pos_i++] = ',';
-      c3_i wrt_i = _bwire_fmt_xfer(&lis_u[idx_i], buf_c + pos_i,
+      c3_i wrt_i = u3_bwire_fmt_xfer(&lis_u[idx_i], buf_c + pos_i,
                                    cap_i - pos_i - 4u);
       if ( wrt_i > 0 ) pos_i += (size_t)wrt_i;
     }

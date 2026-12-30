@@ -351,6 +351,7 @@ _main_getopt(c3_i argc, c3_c** argv)
     { "no-migrate",          no_argument,       NULL, 14 },
     { "sand-zone",           required_argument, NULL, 15 },
     { "blob-wire",           no_argument,       NULL, 16 },
+    { "media-dir",           required_argument, NULL, 17 },
     //
     { NULL, 0, NULL, 0 },
   };
@@ -423,6 +424,17 @@ _main_getopt(c3_i argc, c3_c** argv)
       }
       case 16: {  //  blob-wire
         u3_Host.ops_u.bwi_o = c3y;
+        break;
+      }
+      case 17: {  //  media-dir
+        c3_w  max_w = sizeof(u3_Host.ops_u.med_c) / sizeof(c3_c*);
+        c3_c* dir_c = realpath(optarg, NULL);
+        if ( !dir_c || (u3_Host.ops_u.med_w >= max_w) ) {
+          fprintf(stderr, "media-dir: %s: %s\r\n", optarg,
+                  dir_c ? "too many folders" : strerror(errno));
+          return c3n;
+        }
+        u3_Host.ops_u.med_c[u3_Host.ops_u.med_w++] = dir_c;
         break;
       }
       //  special args
@@ -949,6 +961,7 @@ u3_ve_usage(c3_i argc, c3_c** argv)
     "    --loom EXPO               Set loom to binary exponent (31 == 2GB)\n"
     "-l, --lite-boot               Most-minimal startup\n",
     "-M, --keep-cache-limit LIMIT  Set persistent memo cache max size; 0 means default\n",
+    "    --media-dir DIR           Let agents play and link files in DIR (repeatable)\n",
     "-n, --replay-to NUMBER        Replay up to event\n",
     "-P, --profile                 Profiling\n",
     "-p, --ames-port PORT          Set the ames port to bind to\n",
