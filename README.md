@@ -86,7 +86,7 @@ Give these options every time you start the ship. They are not remembered.
 
 ### 5. Install an app
 
-The runtime has no pages of its own. An app on the ship does the rest. For Kinora, follow [its README](https://github.com/nisfeb/kinora). Kinora can run with its gateway program or without it, and both work on this Vere. Running without the gateway is new. If the README there has no part called "Run it without the gateway", that version is not published yet.
+The runtime has no pages of its own. An app on the ship does the rest. For Kinora, follow [its README](https://github.com/nisfeb/kinora). Kinora can run with its gateway program or without it, and both work on this Vere. To run it without the gateway, follow the part called "Run it without the gateway".
 
 ## Before you move a ship to it
 
