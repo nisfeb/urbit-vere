@@ -429,6 +429,15 @@ _main_getopt(c3_i argc, c3_c** argv)
       case 17: {  //  media-dir
         c3_w  max_w = sizeof(u3_Host.ops_u.med_c) / sizeof(c3_c*);
         c3_c* dir_c = realpath(optarg, NULL);
+
+        //  a folder that is not there yet (a drive that mounts late) is kept
+        //  as named. the driver resolves it again on every request, and a
+        //  path that does not resolve gives access to nothing.
+        //
+        if ( !dir_c && (ENOENT == errno) && ('/' == optarg[0]) ) {
+          fprintf(stderr, "media-dir: %s: not there yet\r\n", optarg);
+          dir_c = strdup(optarg);
+        }
         if ( !dir_c || (u3_Host.ops_u.med_w >= max_w) ) {
           fprintf(stderr, "media-dir: %s: %s\r\n", optarg,
                   dir_c ? "too many folders" : strerror(errno));
