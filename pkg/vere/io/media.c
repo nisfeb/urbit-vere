@@ -549,7 +549,6 @@ _med_piece(u3_media* med_u, _med_tok* tok_u, c3_ws pie_w)
     if ( tok_u->ini_t ) return 200;
   }
   else {
-    tok_u->cur_w = (c3_w)pie_w;
     if ( _med_has_piece(tok_u, (c3_w)pie_w) &&
          (!run_u || run_u->kil_t || ((c3_w)pie_w < run_u->nex_w)) )
     {
@@ -558,7 +557,12 @@ _med_piece(u3_media* med_u, _med_tok* tok_u, c3_ws pie_w)
     if ( tok_u->end_w && ((c3_w)pie_w >= tok_u->end_w) ) return 404;
   }
 
+  //  only the last piece asked for may steer the encoder. a player that
+  //  seeks leaves its old request behind, and we may not hear of it.
+  //
   c3_w wan_w = tok_u->cur_w;
+  if ( (pie_w >= 0) && ((c3_w)pie_w != wan_w) ) return 0;
+
   if ( run_u ) {
     if ( run_u->kil_t ) return 0;
     if ( (pie_w < 0) ||
@@ -639,6 +643,8 @@ _med_guard_cb(void* ptr_v)
 static void
 _med_want(u3_media* med_u, h2o_req_t* rec_u, _med_tok* tok_u, c3_ws pie_w)
 {
+  if ( pie_w >= 0 ) tok_u->cur_w = (c3_w)pie_w;
+
   c3_i sas_i = _med_piece(med_u, tok_u, pie_w);
   if ( sas_i ) {
     _med_answer(rec_u, tok_u, pie_w, sas_i);
