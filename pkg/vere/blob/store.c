@@ -77,6 +77,9 @@ struct _u3_blob_wtr {
   bool     failed;
 };
 
+static int  _pin_lock(u3_blob* lob_u);
+static void _pin_unlock(int fd);
+
 static c3_y*
 _vu_buf_take(u3_blob* lob_u)
 {
@@ -270,6 +273,35 @@ _bao_hash_mem(const uint8_t* data, uint64_t len,
   c3_free(leaf_cvs);
   if ( out_pair_bytes ) *out_pair_bytes = pair_bytes;
   return pairs;
+}
+
+/* _cas_stat(): stat the cas entry [cas_p] itself. sets [lnk_o] if it is a
+**   link made by u3_blob_link() rather than a file the store owns.
+*/
+static int
+_cas_stat(const char* cas_p, struct stat* sb, c3_o* lnk_o)
+{
+#ifdef U3_OS_windows
+  *lnk_o = c3n;
+  return stat(cas_p, sb);
+#else
+  int rc = lstat(cas_p, sb);
+  *lnk_o = ( (0 == rc) && S_ISLNK(sb->st_mode) ) ? c3y : c3n;
+  return rc;
+#endif
+}
+
+/* _cas_owned(): c3y if [cas_p] is a file the store owns of [len_d] bytes.
+**   a link does not count. its target can change or vanish, so nothing the
+**   event log needs may rest on one.
+*/
+static c3_o
+_cas_owned(const char* cas_p, c3_d len_d)
+{
+  struct stat sb;
+  c3_o        lnk_o;
+  return ( (0 == _cas_stat(cas_p, &sb, &lnk_o)) && (c3n == lnk_o) &&
+           ((c3_d)sb.st_size == len_d) ) ? c3y : c3n;
 }
 
 static bool
@@ -581,8 +613,7 @@ u3_blob_put_bytes(u3_blob* lob_u, const c3_y* byt_y, c3_d len_d,
 
   char cas_p[768];
   _sub_paths(lob_u->cas_c, rot, NULL, 0, cas_p, sizeof(cas_p));
-  struct stat sb;
-  if ( (0 == stat(cas_p, &sb)) && ((uint64_t)sb.st_size == len_d) ) {
+  if ( c3y == _cas_owned(cas_p, len_d) ) {
     c3_free(pairs);
     return c3y;
   }
@@ -782,6 +813,106 @@ u3_blob_wtr_abort(u3_blob_wtr* w)
   c3_free(w->cvs_buf);
   c3_free(w);
   u3_blob_close(lob_u);
+}
+
+/* u3_blob_link(): hash the file at [src_c] and serve it from where it is.
+*/
+c3_o
+u3_blob_link(u3_blob* lob_u, const c3_c* src_c, const volatile c3_t* hal_t,
+             c3_y out_rot_y[32], c3_d* out_len_d)
+{
+#ifdef U3_OS_windows
+  (void)lob_u; (void)src_c; (void)hal_t; (void)out_rot_y; (void)out_len_d;
+  return c3n;
+#else
+  if ( !lob_u || !src_c || ('/' != src_c[0]) ) return c3n;
+
+  //  O_NONBLOCK so that a fifo cannot hang us before fstat refuses it
+  //
+  int fd = open(src_c, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+  if ( fd < 0 ) return c3n;
+
+  struct stat sb, eb;
+  if ( (0 != fstat(fd, &sb)) || !S_ISREG(sb.st_mode) ) {
+    close(fd);
+    return c3n;
+  }
+
+  uint64_t total = (uint64_t)sb.st_size;
+  size_t   nu    = (size_t)_bao_vu_count(total);
+  uint8_t* cvs   = c3_malloc(nu * 32);
+  uint8_t* buf   = _vu_buf_take(lob_u);
+  bool     ok    = true;
+
+  for ( size_t v = 0; ok && (v < nu); v++ ) {
+    uint64_t voff = (uint64_t)v * U3_BAO_VU_SIZE;
+    size_t   vlen = (size_t)c3_min(total - voff, (uint64_t)U3_BAO_VU_SIZE);
+    if ( hal_t && *hal_t ) ok = false;
+    else if ( vlen && (0 != u3_bao_pread_all(fd, buf, vlen, voff)) ) ok = false;
+    else u3_bao_vu_cv(buf, vlen, v, (1 == nu), cvs + v * 32);
+  }
+  _vu_buf_drop(lob_u, buf);
+
+  //  refuse a file that was written to while we read it
+  //
+  if ( ok && ( (0 != fstat(fd, &eb)) || (eb.st_size != sb.st_size) ||
+               (eb.st_mtim.tv_sec  != sb.st_mtim.tv_sec) ||
+               (eb.st_mtim.tv_nsec != sb.st_mtim.tv_nsec) ) )
+  {
+    ok = false;
+  }
+  close(fd);
+
+  if ( !ok ) {
+    c3_free(cvs);
+    return c3n;
+  }
+
+  uint8_t  rot[32];
+  size_t   pair_bytes = (nu - 1) * 64;
+  uint8_t* pairs      = pair_bytes ? c3_malloc(pair_bytes) : NULL;
+  u3_bao_build_tree(cvs, nu, pairs, rot);
+  c3_free(cvs);
+
+  char cas_p[768], par_p[768];
+  _sub_paths(lob_u->cas_c, rot, par_p, sizeof(par_p), cas_p, sizeof(cas_p));
+
+  //  under pin.lock, so u3_blob_thin_put_cb() can trust what it checks there.
+  //  a file the store owns is left alone. only an older link is replaced.
+  //
+  int lfd = _pin_lock(lob_u);
+  ok = (lfd >= 0) && (0 == _mkdir_p(par_p));
+  if ( ok && (c3n == _cas_owned(cas_p, total)) ) {
+    c3_o lnk_o;
+    if ( (0 == _cas_stat(cas_p, &sb, &lnk_o)) && (c3y == lnk_o) ) {
+      unlink(cas_p);
+    }
+    ok = (0 == symlink(src_c, cas_p)) && (0 == _fsync_dir(par_p));
+  }
+  if ( ok ) ok = _write_bao_cache(lob_u, rot, pairs, pair_bytes);
+  if ( lfd >= 0 ) _pin_unlock(lfd);
+  c3_free(pairs);
+  if ( !ok ) return c3n;
+
+  memcpy(out_rot_y, rot, 32);
+  if ( out_len_d ) *out_len_d = total;
+  return c3y;
+#endif
+}
+
+/* u3_blob_path(): the file behind [rot_y], following a link.
+*/
+c3_c*
+u3_blob_path(u3_blob* lob_u, const c3_y rot_y[32])
+{
+#ifdef U3_OS_windows
+  (void)lob_u; (void)rot_y;
+  return 0;
+#else
+  char cas_p[768];
+  _sub_paths(lob_u->cas_c, rot_y, NULL, 0, cas_p, sizeof(cas_p));
+  return realpath(cas_p, NULL);
+#endif
 }
 
 /* u3_blob_has(): c3y if [rot_y] exists, writing length to [out_len_d].
@@ -1246,9 +1377,14 @@ _gc_cas_cb(const char* cas_p, const uint8_t rot[32], void* ctx_v)
 {
   _gc_ctx*    g = ctx_v;
   struct stat sb;
-  if ( 0 != stat(cas_p, &sb) ) return;
+  c3_o        lnk_o;
+  if ( 0 != _cas_stat(cas_p, &sb, &lnk_o) ) return;
 
-  bool keep = (g->sorted && bsearch(rot, g->sorted, g->cnt_i, 32, _cmp_root32)) ||
+  //  a link takes no space, and the app that made it holds its root as text,
+  //  which the mark phase cannot see. keep it even if it dangles, since the
+  //  disk behind it may only be unmounted. u3_blob_delete() removes it.
+  //
+  bool keep = (c3y == lnk_o) || (g->sorted && bsearch(rot, g->sorted, g->cnt_i, 32, _cmp_root32)) ||
               _in_grace(sb.st_mtime, g->now_t, g->grace_sec);
   if ( keep ) {
     g->rep->cas_live_d++;
@@ -1272,7 +1408,8 @@ _gc_bao_cb(const char* bao_p, const uint8_t rot[32], void* ctx_v)
   char     cas_p[960];
   _sub_paths(g->lob_u->cas_c, rot, NULL, 0, cas_p, sizeof(cas_p));
   struct stat sb;
-  if ( 0 == stat(cas_p, &sb) ) return;
+  c3_o        lnk_o;
+  if ( 0 == _cas_stat(cas_p, &sb, &lnk_o) ) return;
   if ( (0 == stat(bao_p, &sb)) &&
        !_in_grace(sb.st_mtime, g->now_t, g->grace_sec) )
   {
@@ -1439,18 +1576,18 @@ u3_blob_thin_put_cb(void* ctx_v, const c3_y* byt_y, c3_d len_d, c3_y rot_y[32])
     return c3n;
   }
 
-  //  if King deleted cas_p before pin.lock was taken, re-publish while pinned
+  //  if King deleted or linked cas_p before pin.lock was taken, re-publish
+  //  while pinned
   //
-  c3_d chk_d = 0;
-  c3_o ok    = c3y;
-  if ( (c3n == u3_blob_has(lob_u, rot_y, &chk_d)) || (chk_d != len_d) ) {
+  char cas_p[768];
+  _sub_paths(lob_u->cas_c, rot_y, NULL, 0, cas_p, sizeof(cas_p));
+  c3_o ok = c3y;
+  if ( c3n == _cas_owned(cas_p, len_d) ) {
     ok = u3_blob_put_bytes(lob_u, byt_y, len_d, rot_y);
   }
   else {
     //  ensure cas_p's parent directory is durable even on a dedup hit
     //
-    char cas_p[768];
-    _sub_paths(lob_u->cas_c, rot_y, NULL, 0, cas_p, sizeof(cas_p));
     if ( 0 != _fsync_parent(cas_p) ) {
       ok = c3n;
     }

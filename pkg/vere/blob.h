@@ -81,6 +81,28 @@ u3_blob_wtr_done(u3_blob_wtr* wtr_u,
 void
 u3_blob_wtr_abort(u3_blob_wtr* wtr_u);
 
+/* u3_blob_link(): hash the file at absolute path [src_c] and serve it from
+**   where it is. cas/ gets a link, bao/ gets the tree, and no bytes are copied.
+**
+**   the file is only ever read. every later read is verified, so a file that
+**   changes fails to read instead of serving other bytes. blocks for as long
+**   as the hash takes, so call it off the main thread. the caller decides
+**   which paths are allowed. gives up when [hal_t] turns true, if it is
+**   set. not on windows.
+*/
+c3_o
+u3_blob_link(u3_blob*             lob_u,
+             const c3_c*          src_c,
+             const volatile c3_t* hal_t,
+             c3_y                 out_rot_y[32],
+             c3_d*                out_len_d);
+
+/* u3_blob_path(): the file behind [rot_y], following a link. the caller
+**   frees it. null if there is none.
+*/
+c3_c*
+u3_blob_path(u3_blob* lob_u, const c3_y rot_y[32]);
+
 /* u3_blob_has(): c3y if [rot_y] exists, writing length to [out_len_d].
 */
 c3_o

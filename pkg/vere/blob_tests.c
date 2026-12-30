@@ -1779,6 +1779,107 @@ _test_delete_and_log_pin(const char* root)
   printf("  [PASS] Replay-safe u3_blob_delete with thin-log pin/ guard and GC reap\n");
 }
 
+#ifndef U3_OS_windows
+/* _test_link_in_place(): a linked file is served from where it is, is never
+**   written to, and never backs the event log.
+*/
+static void
+_test_link_in_place(const char* root)
+{
+  char dir[512], src_p[768], sym_p[800], hex[65], cas_p[768];
+  snprintf(dir, sizeof(dir), "%s/link", root);
+  snprintf(src_p, sizeof(src_p), "%s/film.mkv", root);
+  snprintf(sym_p, sizeof(sym_p), "%s/alias.mkv", root);
+  u3_blob* lob_u = u3_blob_open(dir, "king");
+  CHECK(lob_u);
+
+  size_t la  = 300u * 1024u + 7u;
+  c3_y*  ba  = c3_malloc(la);
+  c3_y*  got = c3_malloc(la);
+  _fill_pat(ba, la, 0x77, 0);
+  c3_i fd = open(src_p, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  CHECK(fd >= 0);
+  CHECK((ssize_t)la == write(fd, ba, la));
+
+  //  1. same root as an upload of the same bytes, read through the link
+  //
+  c3_y        rot[32], ref[32];
+  c3_d        len_d = 0;
+  struct stat sb;
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, rot, &len_d));
+  CHECK(len_d == la);
+  u3_blob_hex(rot, hex);
+  snprintf(cas_p, sizeof(cas_p), "%s/cas/%.2s/%.2s/%s", dir, hex, hex + 2, hex);
+  CHECK((0 == lstat(cas_p, &sb)) && S_ISLNK(sb.st_mode));
+  CHECK((c3y == u3_blob_has(lob_u, rot, &len_d)) && (len_d == la));
+  CHECK(c3y == u3_blob_read_range(lob_u, rot, 0, got, la));
+  CHECK(0 == memcmp(ba, got, la));
+  {
+    c3_c* pat_c = u3_blob_path(lob_u, rot);
+    CHECK(pat_c && strstr(pat_c, "film.mkv"));
+    free(pat_c);
+  }
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, ref, NULL));
+  CHECK(0 == memcmp(rot, ref, 32));
+
+  //  2. only a regular file, by its own absolute path
+  //
+  CHECK(0 == symlink(src_p, sym_p));
+  CHECK(c3n == u3_blob_link(lob_u, sym_p, NULL, ref, NULL));
+  CHECK(c3n == u3_blob_link(lob_u, root, NULL, ref, NULL));
+  CHECK(c3n == u3_blob_link(lob_u, "film.mkv", NULL, ref, NULL));
+
+  //  3. gc keeps a link that nothing it can see refers to, even dangling
+  //
+  u3_blob_gc_report rep = {0};
+  char              off_p[800];
+  snprintf(off_p, sizeof(off_p), "%s.away", src_p);
+  CHECK(0 == rename(src_p, off_p));
+  CHECK(c3y == u3_blob_gc_sweep(lob_u, NULL, 0, c3n, 0, &rep));
+  CHECK((1 == rep.cas_live_d) && (0 == rep.cas_dead_d));
+  CHECK(c3n == u3_blob_read_range(lob_u, rot, 0, got, la));
+  CHECK(0 == rename(off_p, src_p));
+  CHECK(c3y == u3_blob_read_range(lob_u, rot, 0, got, la));
+
+  //  4. a changed file fails to read. linking it again gives a new root
+  //
+  c3_y bad_y = ba[la - 1] ^ 0xff;
+  CHECK(1 == pwrite(fd, &bad_y, 1, la - 1));
+  CHECK(c3n == u3_blob_read_range(lob_u, rot, 0, got, la));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, ref, NULL));
+  CHECK(0 != memcmp(rot, ref, 32));
+  CHECK(1 == pwrite(fd, &ba[la - 1], 1, la - 1));
+  CHECK(c3y == u3_blob_read_range(lob_u, rot, 0, got, la));
+
+  //  5. deleting the blob leaves the original alone
+  //
+  CHECK(c3y == u3_blob_mark_pins_seeded(lob_u));
+  CHECK(U3_BLOB_DEL_OK == u3_blob_delete(lob_u, rot));
+  CHECK(c3n == u3_blob_has(lob_u, rot, NULL));
+  CHECK((0 == stat(src_p, &sb)) && ((size_t)sb.st_size == la));
+
+  //  6. the event log never rests on a link. a put over one stores the bytes,
+  //  and linking after that leaves the stored file in place
+  //
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, rot, NULL));
+  CHECK(c3y == u3_blob_thin_put_cb(lob_u, ba, la, ref));
+  CHECK(0 == memcmp(rot, ref, 32));
+  CHECK((0 == lstat(cas_p, &sb)) && S_ISREG(sb.st_mode));
+  CHECK(c3y == u3_blob_link(lob_u, src_p, NULL, rot, NULL));
+  CHECK((0 == lstat(cas_p, &sb)) && S_ISREG(sb.st_mode));
+  CHECK(0 == ftruncate(fd, 0));
+  CHECK(c3y == u3_blob_read_range(lob_u, rot, 0, got, la));
+  CHECK(0 == memcmp(ba, got, la));
+
+  close(fd);
+  unlink(sym_p);
+  c3_free(ba);
+  c3_free(got);
+  u3_blob_close(lob_u);
+  printf("  [PASS] Linked files: in place, verified, kept by gc, never under the log\n");
+}
+#endif
+
 int
 main(void)
 {
@@ -1815,6 +1916,9 @@ main(void)
   _test_concurrent_rw(root);
   _test_bao_batch_proofs_and_verified_commit(root);
   _test_delete_and_log_pin(root);
+#ifndef U3_OS_windows
+  _test_link_in_place(root);
+#endif
 
   _rm_rf(root);
   u3m_stop();
