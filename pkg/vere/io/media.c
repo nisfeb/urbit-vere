@@ -864,9 +864,11 @@ _med_op_list(const c3_c* pax_c, u3_media_reply_f fun_f, void* ptr_v)
   _buf_str(&buf_u, dir_c);
   _buf_fmt(&buf_u, ",\"entries\":[");
   //  [mor_t]: the listing is not whole, so the agent must not delete what it
-  //  did not see
+  //  did not see. [ski_w]: names that cannot be listed (not UTF-8), which
+  //  the agent may only report.
   //
   c3_t           mor_t = 0;
+  c3_w           ski_w = 0;
   struct dirent* ent_u;
   while ( 1 ) {
     c3_c        sub_c[4096];
@@ -880,7 +882,11 @@ _med_op_list(const c3_c* pax_c, u3_media_reply_f fun_f, void* ptr_v)
       if ( 0 != errno ) mor_t = 1;
       break;
     }
-    if ( ('.' == ent_u->d_name[0]) || !_med_plain(ent_u->d_name) ) continue;
+    if ( '.' == ent_u->d_name[0] ) continue;
+    if ( !_med_plain(ent_u->d_name) ) {
+      ski_w++;
+      continue;
+    }
     snprintf(sub_c, sizeof(sub_c), "%s/%s", dir_c, ent_u->d_name);
     if ( 0 != stat(sub_c, &sat_u) ) {
       //  a dangling link may be a film on a drive that is not mounted. only
@@ -898,7 +904,8 @@ _med_op_list(const c3_c* pax_c, u3_media_reply_f fun_f, void* ptr_v)
     _buf_str(&buf_u, ent_u->d_name);
     _buf_mem(&buf_u, "}", 1);
   }
-  _buf_fmt(&buf_u, "],\"more\":%s}", mor_t ? "true" : "false");
+  _buf_fmt(&buf_u, "],\"more\":%s,\"skipped\":%" PRIc3_w "}",
+           mor_t ? "true" : "false", ski_w);
   closedir(dir_u);
   free(dir_c);
   _med_give(fun_f, ptr_v, &buf_u);
