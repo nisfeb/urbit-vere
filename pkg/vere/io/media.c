@@ -28,6 +28,7 @@
 #define _MED_REACH        3u                  //  wait for a run this far off
 #define _MED_TICK_MS      100u
 #define _MED_WAIT_MS      30000u
+#define _MED_RETRY_MS     30000u              //  pause after two failed runs
 #define _MED_IDLE_MS      60000u
 #define _MED_MAX_TTL      (24u * 60u * 60u)
 
@@ -81,6 +82,7 @@ typedef struct _med_tok {
   c3_t             ini_t;                     //  hls: init is ready
   c3_w             end_w;                     //  hls: pieces in all, if known
   c3_w             bad_w;                     //  hls: runs that made nothing
+  c3_d             bad_d;                     //  hls: uv_now() at the last one
   _med_run*        run_u;
 } _med_tok;
 
@@ -371,6 +373,7 @@ _med_run_exit_cb(uv_process_t* pro_u, int64_t cod_i, c3_i sig_i)
     _med_run_see(tok_u, run_u);
     tok_u->run_u = 0;
     if ( !run_u->kil_t ) {
+      tok_u->bad_d = uv_now(u3L);
       if ( (0 == cod_i) && (0 == sig_i) ) {
         //  nothing to show past the end. a run that made nothing at all
         //  counts as a failure, or the wait for init would repeat it
@@ -578,7 +581,11 @@ _med_piece(u3_media* med_u, _med_tok* tok_u, c3_ws pie_w)
     _med_run_kill(run_u);
     return 0;
   }
-  if ( tok_u->bad_w >= 2u ) return 502;
+  if ( (tok_u->bad_w >= 2u) &&
+       (uv_now(u3L) - tok_u->bad_d < _MED_RETRY_MS) )
+  {
+    return 502;
+  }
   if ( med_u->run_w >= _MED_MAX_RUNS ) return 503;
   if ( c3n == u3_blob_has_room(med_u->pir_u->lob_u) ) return 507;
   if ( !_med_run_start(med_u, tok_u, wan_w) ) return 501;
