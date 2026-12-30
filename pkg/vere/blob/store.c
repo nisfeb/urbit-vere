@@ -882,16 +882,28 @@ u3_blob_link(u3_blob* lob_u, const c3_c* src_c, const volatile c3_t* hal_t,
   _sub_paths(lob_u->cas_c, rot, par_p, sizeof(par_p), cas_p, sizeof(cas_p));
 
   //  under pin.lock, so u3_blob_thin_put_cb() can trust what it checks there.
-  //  a file the store owns is left alone. only an older link is replaced.
+  //  a file the store owns is left alone. only an older link that no longer
+  //  works is replaced.
   //
   int lfd = _pin_lock(lob_u);
   ok = (lfd >= 0) && (0 == _mkdir_p(par_p));
   if ( ok && (c3n == _cas_owned(cas_p, total)) ) {
     c3_o lnk_o;
+    c3_o kep_o = c3n;
     if ( (0 == _cas_stat(cas_p, &sb, &lnk_o)) && (c3y == lnk_o) ) {
-      unlink(cas_p);
+      //  an older link that still works serves the same bytes. a copy of
+      //  the file may be deleted later, and must not take the link with it
+      //
+      if ( (0 == stat(cas_p, &sb)) && S_ISREG(sb.st_mode) &&
+           ((c3_d)sb.st_size == total) )
+      {
+        kep_o = c3y;
+      }
+      else unlink(cas_p);
     }
-    ok = (0 == symlink(src_c, cas_p)) && (0 == _fsync_dir(par_p));
+    if ( c3n == kep_o ) {
+      ok = (0 == symlink(src_c, cas_p)) && (0 == _fsync_dir(par_p));
+    }
   }
   if ( ok ) ok = _write_bao_cache(lob_u, rot, pairs, pair_bytes);
   if ( lfd >= 0 ) _pin_unlock(lfd);

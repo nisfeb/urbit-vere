@@ -1878,6 +1878,62 @@ _test_link_in_place(const char* root)
   u3_blob_close(lob_u);
   printf("  [PASS] Linked files: in place, verified, kept by gc, never under the log\n");
 }
+
+/* _test_link_same_bytes(): a second path with the same bytes does not take
+**   over a link that still works, and replaces one that does not.
+*/
+static void
+_test_link_same_bytes(const char* root)
+{
+  char dir[512], a_p[768], b_p[768];
+  snprintf(dir, sizeof(dir), "%s/linksame", root);
+  snprintf(a_p, sizeof(a_p), "%s/a.mkv", root);
+  snprintf(b_p, sizeof(b_p), "%s/b.mkv", root);
+  u3_blob* lob_u = u3_blob_open(dir, "king");
+  CHECK(lob_u);
+
+  size_t la = 70u * 1024u + 3u;
+  c3_y*  ba = c3_malloc(la);
+  _fill_pat(ba, la, 0x55, 0);
+  c3_i fa = open(a_p, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  c3_i fb = open(b_p, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  CHECK((fa >= 0) && (fb >= 0));
+  CHECK(((ssize_t)la == write(fa, ba, la)) && ((ssize_t)la == write(fb, ba, la)));
+
+  c3_y   rot[32], ref[32];
+  c3_c*  pat_c;
+  CHECK(c3y == u3_blob_link(lob_u, a_p, NULL, rot, NULL));
+  CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, ref, NULL));
+  CHECK(0 == memcmp(rot, ref, 32));
+  pat_c = u3_blob_path(lob_u, rot);
+  CHECK(pat_c && strstr(pat_c, "a.mkv"));
+  free(pat_c);
+
+  //  1. the second copy goes away: the first still plays
+  //
+  CHECK(0 == unlink(b_p));
+  pat_c = u3_blob_path(lob_u, rot);
+  CHECK(pat_c && strstr(pat_c, "a.mkv"));
+  free(pat_c);
+
+  //  2. the first goes away: the link dangles, so the next path replaces it
+  //
+  close(fb);
+  fb = open(b_p, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  CHECK((fb >= 0) && ((ssize_t)la == write(fb, ba, la)));
+  CHECK(0 == unlink(a_p));
+  CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, ref, NULL));
+  pat_c = u3_blob_path(lob_u, rot);
+  CHECK(pat_c && strstr(pat_c, "b.mkv"));
+  free(pat_c);
+
+  close(fa);
+  close(fb);
+  unlink(b_p);
+  c3_free(ba);
+  u3_blob_close(lob_u);
+  printf("  [PASS] Linked files: a second path keeps a working link\n");
+}
 #endif
 
 //  from io/media.h, which needs h2o's headers
@@ -1941,6 +1997,7 @@ main(void)
   _test_delete_and_log_pin(root);
 #ifndef U3_OS_windows
   _test_link_in_place(root);
+  _test_link_same_bytes(root);
 #endif
 
   _rm_rf(root);
