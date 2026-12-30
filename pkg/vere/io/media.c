@@ -14,6 +14,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -830,6 +831,25 @@ none:
 /* ops
 */
 
+/* _med_video(): yes if [nam_c] ends in an extension the agent plays.
+**   it keeps the same set as the agent, so that posters and subtitles do not
+**   use up the room in a listing.
+*/
+static c3_t
+_med_video(const c3_c* nam_c)
+{
+  static const c3_c* ext_c[] = {
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "m2ts", "mpg", "mpeg",
+    "wmv", "flv"
+  };
+  const c3_c* dot_c = strrchr(nam_c, '.');
+  if ( !dot_c ) return 0;
+  for ( c3_w i_w = 0; i_w < (sizeof(ext_c) / sizeof(*ext_c)); i_w++ ) {
+    if ( 0 == strcasecmp(dot_c + 1, ext_c[i_w]) ) return 1;
+  }
+  return 0;
+}
+
 static void
 _med_op_list(const c3_c* pax_c, u3_media_reply_f fun_f, void* ptr_v)
 {
@@ -896,7 +916,11 @@ _med_op_list(const c3_c* pax_c, u3_media_reply_f fun_f, void* ptr_v)
       if ( (0 == lstat(sub_c, &lat_u)) || (ENOENT != errno) ) mor_t = 1;
       continue;
     }
-    if ( !(S_ISDIR(sat_u.st_mode) || S_ISREG(sat_u.st_mode)) ) continue;
+    if ( !( S_ISDIR(sat_u.st_mode) ||
+            (S_ISREG(sat_u.st_mode) && _med_video(ent_u->d_name)) ) )
+    {
+      continue;
+    }
     if ( num_w++ ) _buf_mem(&buf_u, ",", 1);
     _buf_fmt(&buf_u, "{\"dir\":%s,\"size\":%" PRIu64 ",\"name\":",
              S_ISDIR(sat_u.st_mode) ? "true" : "false",
