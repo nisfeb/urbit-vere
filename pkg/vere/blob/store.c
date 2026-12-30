@@ -30,6 +30,10 @@
 #include <windows.h>
 #else
 #include <sys/statvfs.h>
+
+#if defined(__APPLE__) && !defined(st_mtim)
+#  define st_mtim st_mtimespec
+#endif
 #endif
 
 //  ponytail: fixed 1 GiB floor, checked every 64 MiB of upload. make it a
