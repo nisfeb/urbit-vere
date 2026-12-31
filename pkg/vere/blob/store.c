@@ -894,11 +894,14 @@ u3_blob_link(u3_blob* lob_u, const c3_c* src_c, const volatile c3_t* hal_t,
     c3_o kep_o = c3n;
     if ( (0 == _cas_stat(cas_p, &sb, &lnk_o)) && (c3y == lnk_o) ) {
       //  an older link that still works serves the same bytes. a copy of
-      //  the file may be deleted later, and must not take the link with it
+      //  the file may be deleted later, and must not take the link with it.
+      //  a file that was written after the link was made may hold other bytes
       //
-      c3_c* old_c = realpath(cas_p, NULL);
+      time_t lnk_t = sb.st_mtime;
+      c3_c*  old_c = realpath(cas_p, NULL);
       if ( old_c && (0 == stat(old_c, &sb)) && S_ISREG(sb.st_mode) &&
-           ((c3_d)sb.st_size == total) && (!may_f || may_f(old_c)) )
+           ((c3_d)sb.st_size == total) && (sb.st_mtime <= lnk_t) &&
+           (!may_f || may_f(old_c)) )
       {
         kep_o = c3y;
       }

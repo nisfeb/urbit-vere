@@ -1943,6 +1943,18 @@ _test_link_same_bytes(const char* root)
   CHECK(pat_c && strstr(pat_c, "a.mkv"));
   free(pat_c);
 
+  //  4. the old file was changed in place, at the same length
+  //
+  {
+    struct timespec tim_u[2] = { {time(NULL) + 5, 0}, {time(NULL) + 5, 0} };
+    CHECK((1 == pwrite(fa, "!", 1, 0)) && (0 == futimens(fa, tim_u)));
+    CHECK(c3y == u3_blob_link(lob_u, b_p, NULL, NULL, ref, NULL));
+    CHECK(0 == memcmp(rot, ref, 32));
+    pat_c = u3_blob_path(lob_u, rot);
+    CHECK(pat_c && strstr(pat_c, "b.mkv"));
+    free(pat_c);
+  }
+
   close(fa);
   close(fb);
   unlink(b_p);
